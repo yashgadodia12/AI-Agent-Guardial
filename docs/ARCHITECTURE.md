@@ -1,5 +1,43 @@
 # AI Agent Guardian: architecture and implementation plan
 
+## Version 0.2 extension
+
+The original modules below are preserved. `demo_agent/` is a separate stdlib-only
+client/planner package with no server imports. `demo/` bootstraps the trusted
+Guardian container and optional local model; it is not copied into the agent image.
+
+```text
+agent (UID 10002, shell-free image, IP network=none)
+   | HTTP over read-only mounted Unix socket; fictional bearer credential
+   v
+Guardian (UID 10001, IP network=none)
+   existing schema -> identity -> policy -> durable audit -> simulated tools
+   private /state tmpfs: config + SQLite + operator CLI
+
+optional: agent -> separate read-only model socket -> offline local CPU model
+          model gets no Guardian credential, socket or protected state
+```
+
+`compose.yaml` grants no host bind mounts, Docker socket, published ports or host
+PID namespace. Limits and actual negative access tests are checked by
+`scripts/verify_isolation.py`. Only Docker-managed channel volumes are shared;
+the model's weights volume is mounted only into the optional model service.
+
+Agent attempts/observed replies use `stream=agent`; committed Guardian
+authorizations/outcomes use `stream=enforcement`. Only Guardian persists security
+decisions. Request IDs correlate replies without accepting agent-supplied IDs.
+
+The body byte cap now has a total read deadline. Identical live approvals are
+reused without extending expiry, expired approvals are removed on creation, and
+active requests are capped per identity. The existing policy permissions and
+approval binding/version remain unchanged.
+
+CI runs unit/regression tests, pinned-package advisory checks, full-history secret
+scanning and real Linux container probes on pushes and pull requests. See
+[the milestone review](V0.2-REVIEW.md) and [validation](V0.2-VALIDATION.md).
+
+## Original Version 0.1 design and staged implementation
+
 This is a local learning prototype using fictional data. It is not production-ready.
 
 ## Architecture
@@ -109,8 +147,9 @@ README.md         beginner installation and operating guide
 3. **Local application:** HTTP API, local administrator CLI, executable threat
    simulations and beginner README. Run full acceptance tests and CLI smoke tests.
 
-No public deployment, real accounts, paid services, external document ingestion,
-or model integration is included.
+The original stage included no public deployment, real accounts, paid services,
+external document ingestion or model integration. Version 0.2 adds only the
+explicit offline optional model adapter described above.
 
 ## Reference documentation
 

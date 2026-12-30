@@ -13,3 +13,5 @@ agent-token.txt
 *.safetensors
 *.junit.xml
 test-results.xml
+agent-attempts.jsonl
+guardian-decisions.jsonl

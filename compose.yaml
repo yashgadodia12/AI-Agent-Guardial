@@ -1,4 +1,5 @@
 # Local experimental demo. No published ports, host paths, or IP networking.
+name: guardian-demo
 services:
   guardian:
     build:

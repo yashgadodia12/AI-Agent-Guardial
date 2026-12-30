@@ -71,7 +71,7 @@ def main():
         run([docker, "info"], timeout=30)
         run(compose + ["build"], timeout=900)
         run(compose + ["up", "-d", "--wait", "guardian"], timeout=120)
-        run(compose + ["create", "--no-deps", "agent"])
+        run(compose + ["create", "agent"])
         for service in ("guardian", "agent"):
             cid = run(compose + ["ps", "-a", "-q", service]).stdout.strip()
             require(bool(cid), "container missing")

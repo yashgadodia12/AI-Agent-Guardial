@@ -8,7 +8,7 @@ def forbidden(path: str) -> bool:
     item = PurePosixPath(path)
     return (
         any(part.lower() in {".guardian", ".venv", "__pycache__", ".pytest_cache"} for part in item.parts)
-        or item.name.lower() in {"agent-token.txt", "config.json"}
+        or item.name.lower() in {"agent-token.txt", "config.json", "agent-attempts.jsonl", "guardian-decisions.jsonl"}
         or item.name.lower().startswith(".env") and item.name != ".env.example"
         or ".sqlite3" in item.name.lower()
         or item.suffix.lower() in {".db", ".key", ".pem", ".p12"}

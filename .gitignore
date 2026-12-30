@@ -9,3 +9,7 @@ __pycache__/
 .env.*
 !.env.example
 agent-token.txt
+*.gguf
+*.safetensors
+*.junit.xml
+test-results.xml

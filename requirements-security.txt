@@ -1,0 +1,2 @@
+# Development-only scanner, not part of Guardian or the agent runtime.
+pip-audit==2.10.1

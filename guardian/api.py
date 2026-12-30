@@ -1,5 +1,6 @@
 """Local-only HTTP interface. Every HTTP attempt receives a sanitized audit event."""
 
+import asyncio
 import json
 import os
 import re
@@ -11,12 +12,14 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
+from guardian import __version__
 from guardian.identity import Configuration, IdentityRegistry
 from guardian.models import ToolCall
 from guardian.service import Gateway, Reply
 from guardian.storage import Store
 
 MAX_BODY_BYTES = 16_384
+BODY_READ_TIMEOUT_SECONDS = 2.0
 
 
 def runtime_home() -> Path:
@@ -95,13 +98,17 @@ class SecurityBoundary:
             return
         try:
             body = bytearray()
-            async for chunk in request.stream():
-                if len(body) + len(chunk) > MAX_BODY_BYTES:
-                    await refuse("request_too_large", 413)
-                    return
-                body.extend(chunk)
+            async with asyncio.timeout(BODY_READ_TIMEOUT_SECONDS):
+                async for chunk in request.stream():
+                    if len(body) + len(chunk) > MAX_BODY_BYTES:
+                        await refuse("request_too_large", 413)
+                        return
+                    body.extend(chunk)
             payload = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object, parse_constant=reject_constant)
             call = ToolCall.model_validate(payload)
+        except TimeoutError:
+            await refuse("request_body_timeout", 408)
+            return
         except (ValueError, UnicodeError, RecursionError, ValidationError):
             await refuse("invalid_request", 422)
             return
@@ -124,7 +131,7 @@ def create_app(home: Path | None = None) -> FastAPI:
     except Exception:
         raise RuntimeError("Guardian state is missing or invalid. Use the trusted local init command first.") from None
     gateway = Gateway(store)
-    app = FastAPI(title="AI Agent Guardian", docs_url=None, redoc_url=None, openapi_url=None, debug=False)
+    app = FastAPI(title="AI Agent Guardian", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, debug=False)
     app.state.gateway = gateway
     app.add_middleware(SecurityBoundary, registry=registry, gateway=gateway)
 

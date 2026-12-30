@@ -1,0 +1,41 @@
+# Explicit opt-in only. Never used by the default demo or default isolation job.
+services:
+  model:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile.model
+    network_mode: none
+    user: "10003:10003"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 2g
+    cpus: 2.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=10003,gid=10003
+    volumes:
+      - model-channel:/run/model
+      - model-weights:/models:ro
+    healthcheck:
+      test: [CMD, python, -B, -m, demo.model, health]
+      interval: 10s
+      timeout: 2s
+      start_period: 120s
+      retries: 12
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "2"}
+  agent:
+    environment:
+      AGENT_PLANNER: local-model
+    volumes:
+      - model-channel:/run/model:ro
+    depends_on:
+      model:
+        condition: service_healthy
+volumes:
+  model-channel:
+  model-weights:
+    external: true
+    name: guardian-model-weights

@@ -12,6 +12,7 @@ from guardian.models import Action
 from guardian.policy import POLICY_VERSION, Decision, PolicyResult
 
 APPROVAL_TTL_SECONDS = 300
+MAX_OUTSTANDING_APPROVALS_PER_AGENT = 32
 KNOWN_TOOLS = frozenset({"documents.read", "transfers.send"})
 
 
@@ -90,12 +91,27 @@ class Store:
         with self._transaction() as connection:
             if decision == Decision.APPROVAL:
                 if approval_id is None:
-                    pending_id = uuid.uuid4().hex
-                    connection.execute(
-                        "INSERT INTO approvals VALUES(?,?,?,?,?,?,?)",
-                        (pending_id, principal.agent_id, action.tool, canonical_arguments(action),
-                         POLICY_VERSION, now + APPROVAL_TTL_SECONDS, "pending"),
-                    )
+                    connection.execute("DELETE FROM approvals WHERE expires_at<=?", (now,))
+                    existing = connection.execute(
+                        "SELECT id FROM approvals WHERE agent_id=? AND tool=? AND arguments_json=? "
+                        "AND policy_version=? AND status IN ('pending','granted') AND expires_at>?",
+                        (principal.agent_id, action.tool, canonical_arguments(action), POLICY_VERSION, now),
+                    ).fetchone()
+                    count = connection.execute(
+                        "SELECT COUNT(*) FROM approvals WHERE agent_id=? AND status IN ('pending','granted')",
+                        (principal.agent_id,),
+                    ).fetchone()[0]
+                    if existing:
+                        pending_id = existing["id"]
+                    elif count >= MAX_OUTSTANDING_APPROVALS_PER_AGENT:
+                        decision, reason = Decision.BLOCK, "approval_capacity_reached"
+                    else:
+                        pending_id = uuid.uuid4().hex
+                        connection.execute(
+                            "INSERT INTO approvals VALUES(?,?,?,?,?,?,?)",
+                            (pending_id, principal.agent_id, action.tool, canonical_arguments(action),
+                             POLICY_VERSION, now + APPROVAL_TTL_SECONDS, "pending"),
+                        )
                 else:
                     row = connection.execute(
                         "SELECT * FROM approvals WHERE id=?", (approval_id,)

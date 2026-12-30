@@ -1,0 +1,51 @@
+# Local experimental demo. No published ports, host paths, or IP networking.
+name: guardian-demo
+services:
+  guardian:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile.guardian
+    network_mode: none
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 1.0
+    tmpfs:
+      - /state:rw,noexec,nosuid,nodev,size=16m,mode=0700,uid=10001,gid=10001
+    volumes:
+      - guardian-channel:/run/guardian
+    healthcheck:
+      test: [CMD, python, -B, -m, demo.health]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "2"}
+  agent:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile.agent
+    network_mode: none
+    user: "10002:10002"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    mem_limit: 128m
+    cpus: 1.0
+    environment:
+      AGENT_PLANNER: scripted
+    volumes:
+      - guardian-channel:/run/guardian:ro
+    depends_on:
+      guardian:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "2"}
+volumes:
+  guardian-channel:

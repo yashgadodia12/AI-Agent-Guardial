@@ -1,0 +1,10 @@
+**
+!guardian/
+!guardian/*.py
+!demo_agent/
+!demo_agent/*.py
+!demo/
+!demo/*.py
+!demo/Dockerfile.*
+!demo/requirements-model.txt
+!requirements-runtime-lock.txt

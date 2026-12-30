@@ -1,0 +1,11 @@
+.venv/
+.guardian/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.sqlite3
+*.sqlite3-*
+.env
+.env.*
+!.env.example
+agent-token.txt

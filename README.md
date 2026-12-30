@@ -46,6 +46,8 @@ Both services run as different nonroot users with read-only root filesystems,
 all Linux capabilities dropped, no new privileges, Docker's default seccomp
 filter, and CPU/memory/process limits. The agent has a shell-free Python runtime.
 It can read its own container runtime files; it cannot run without runtime files.
+Docker's `none` network retains only each container's private loopback interface;
+that interface cannot reach the host, another container or the internet.
 Containers share a kernel, so this is not a guarantee against kernel/runtime
 exploits or a malicious host administrator. Keep Docker and the host updated.
 

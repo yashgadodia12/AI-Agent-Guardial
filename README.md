@@ -1,4 +1,71 @@
-# AI Agent Guardian — Version 0.2
+# AI Agent Guardian — Version 0.3
+
+Version 0.3 adds a **local MCP security gateway** to the existing application.
+Guardian still makes every permission decision; the model, documents and MCP
+metadata cannot grant access. Only the two fictional document/transfer tools are
+exposed, with a current official SDK and an explicit 2025-11-25 stdio profile.
+
+**Security status:** functional tests and the real Linux MCP isolation lab pass,
+but the new container-image vulnerability gate reports HIGH/CRITICAL upstream
+package findings. It intentionally blocks rather than suppressing them. See
+[Version 0.3 validation and known vulnerabilities](docs/V0.3-VALIDATION.md).
+This is a local experiment, **not production-ready or suitable for real accounts**.
+
+## Run the MCP demonstration first
+
+Install Docker with Linux containers and Compose v2 (Docker Desktop/WSL 2 on
+Windows, or Docker Engine plus Compose on Linux). In this repository on branch
+`feature/v0.3-mcp-gateway`, run these same commands on Windows or Linux:
+
+```text
+docker compose -f compose.yaml -f compose.mcp.yaml build guardian-mcp mcp-agent
+docker compose -f compose.yaml -f compose.mcp.yaml up -d --wait guardian-mcp
+docker compose -f compose.yaml -f compose.mcp.yaml run --rm --no-deps mcp-agent
+```
+
+The official MCP client initializes Guardian, lists its two tools and submits
+five requests. Expect result codes **200, 403, 200, 403, 403**: a public read,
+a blocked confidential read, an allowed fictional injection document, then two
+blocked attempts to follow its malicious instructions. This proves policy
+enforcement, **not comprehensive prompt-injection detection**. No model weights,
+real credentials, business documents or paid API calls are used.
+
+Guardian's protocol traffic stays on the stdio channel; its sanitized enforcement
+log is separate:
+
+```text
+docker compose -f compose.yaml -f compose.mcp.yaml logs --no-log-prefix guardian-mcp
+```
+
+The client has no Guardian code, database, administrator environment, host bind
+mount, Docker socket or external network route. A fixed relay carries stdio to a
+trusted Guardian-side carrier; it cannot choose commands or start containers.
+Both sides are nonroot and resource-limited. Ordinary host processes alone are
+not a security sandbox.
+
+Follow [the complete beginner MCP guide](docs/MCP-GATEWAY.md) for human approval,
+expiry/revocation/rotation, agent-specific permissions, audit verification/export,
+Windows/Linux test commands, limits, crash recovery and troubleshooting. MCP
+state is persistent in a private Docker volume: export it before deliberate
+cleanup with `docker compose -f compose.yaml -f compose.mcp.yaml down --volumes`.
+
+For automated verification, use a Python 3.11+ virtual environment and its Python
+executable (`.venv\Scripts\python.exe` on Windows, `.venv/bin/python` on Linux):
+
+```text
+python -m pip install --require-hashes -r requirements-lock.txt
+python -m pytest -q
+python scripts/verify_mcp_isolation.py
+```
+
+CI retains all existing tests, adds real SDK stdio and isolated MCP tests, checks
+dependencies/secrets, enforces the image vulnerability gate and uploads CycloneDX
+SBOMs plus complete image reports. A failed image check is not silently waived.
+
+## Retained HTTP demonstration and original operating workflow
+
+The application below remains available. Use the MCP guide above for the new
+milestone; the plain host CLI is still not an untrusted-agent sandbox.
 
 A local, experimental security gateway that checks an agent's tool calls **before
 execution**. This version extends the existing FastAPI/Pydantic/SQLite gateway
@@ -62,7 +129,7 @@ exploits or a malicious host administrator. Keep Docker and the host updated.
    workspace, no clone is needed. To get another copy with Git installed:
 
 ```powershell
-git clone --branch feature/v0.2-isolated-agent https://github.com/yashgadodia12/AI-Agent-Guardial.git
+git clone --branch feature/v0.3-mcp-gateway https://github.com/yashgadodia12/AI-Agent-Guardial.git
 cd AI-Agent-Guardial
 ```
 
@@ -127,7 +194,7 @@ Python 3.11+ is needed for host-side tests, not for the default Docker commands:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
+.\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-lock.txt
 .\.venv\Scripts\python.exe -m pytest -q
 .\.venv\Scripts\python.exe scripts/verify_isolation.py
 ```
@@ -206,8 +273,8 @@ isolated milestone use the containers above.
 - [Tests, failures, CI evidence and Version 0.3 recommendations](docs/V0.2-VALIDATION.md)
 
 Remaining risks include container/kernel compromise, mutable local audits,
-replayable bearer credentials, clock dependence, unbounded core audit growth,
-operator access to all demo state, and uncertain outcomes after a post-execution
+replayable bearer credentials, clock dependence, operator access to all demo state,
+availability refusals at quota/storage limits, and uncertain outcomes after a post-execution
 audit failure. There is no comprehensive prompt-injection detector, production
 secret manager, real-tool adapter or full DoS defense. Never expose this
 prototype publicly or connect real accounts/business data without another review.

@@ -12,6 +12,8 @@ def main(directory):
     blocked = []
     for report in reports:
         payload = json.loads(report.read_text(encoding="utf-8"))
+        if not isinstance(payload.get("SchemaVersion"), int) or not isinstance(payload.get("Results"), list):
+            raise SystemExit("Invalid or incomplete Trivy report.")
         for result in payload.get("Results", []):
             for item in result.get("Vulnerabilities", []):
                 if item.get("Severity") in {"HIGH", "CRITICAL"}:

@@ -4,6 +4,11 @@ This host-process mode is retained for operator/API development. It does **not**
 isolate an untrusted agent. For Version 0.2's isolated agent use the container
 instructions in [the main README](../README.md).
 
+Version 0.3 uses fresh schema-2 state and one-hour synthetic credentials. Do not
+overwrite an older runtime: preserve/export it with its original version and use
+a new private directory. Live credential operations and audit retention are
+described in [the MCP guide](MCP-GATEWAY.md), including host-mode operator commands.
+
 A local Python security gateway that checks an AI agent's requested tool calls
 **before** running them. This learning prototype uses fictional documents and
 simulated transfers only. It is **not production-ready**.

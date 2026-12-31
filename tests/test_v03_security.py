@@ -11,6 +11,8 @@ from guardian.models import ToolCall, validate_action
 from guardian.policy import Decision, PolicyResult
 from guardian.service import Gateway
 from guardian.storage import Store
+from guardian.executor import ProcessTools
+from scripts.check_image_findings import main as image_gate
 
 
 class Spy:
@@ -161,12 +163,18 @@ def test_export_is_exclusive_and_precedes_retention(setup, tmp_path):
     output = tmp_path / "export.json"
     checkpoint = store.export_audit(output, prune_through=2)
     assert json.loads(output.read_text())["head"] == checkpoint
+    assert store.verify_archive(output) == checkpoint
     assert store.events() == []
     assert store.verify_audit(checkpoint) == checkpoint
     gateway.call(Principal("demo-agent"), read())
     with pytest.raises(FileExistsError):
         store.export_audit(output, prune_through=4)
     assert len(store.events()) == 2
+    archive = json.loads(output.read_text())
+    archive["events"][0]["reason"] = "tampered"
+    output.write_text(json.dumps(archive))
+    with pytest.raises(ValueError, match="archive integrity"):
+        store.verify_archive(output)
 
 
 def test_external_checkpoint_detects_tail_deletion(setup):
@@ -177,3 +185,71 @@ def test_external_checkpoint_detects_tail_deletion(setup):
         db.execute("DELETE FROM audit WHERE id=2")
     with pytest.raises(ValueError, match="checkpoint"):
         store.verify_audit(checkpoint)
+
+
+def test_private_worker_ticket_rejects_tampering_and_replay(setup):
+    store, spy, _ = setup
+    action = validate_action(read())
+    store.authorize("ticket", Principal("demo-agent"), action, PolicyResult(Decision.ALLOW, "public_document_rule"), None)
+    with pytest.raises(ValueError):
+        store.claim_backend("ticket", validate_action(read("confidential-ledger")))
+    with pytest.raises(ValueError):
+        store.claim_backend("forged-ticket", action)
+    assert store.backend_observations() == []
+    store.claim_backend("ticket", action)
+    with pytest.raises(sqlite3.IntegrityError):
+        store.claim_backend("ticket", action)
+    assert len(store.backend_observations()) == 1 and not spy.calls
+
+
+def test_default_executor_without_authorization_context_refuses(setup):
+    store, _, _ = setup
+    with pytest.raises(ValueError):
+        ProcessTools(store)._execute(validate_action(read()))
+    assert store.backend_observations() == []
+
+
+def test_revoked_credential_approval_cannot_be_granted(setup):
+    store, spy, gateway = setup
+    cid, _, principal = issue(store)
+    approval = gateway.call(principal, transfer()).body["approval_id"]
+    store.revoke_credential(cid)
+    with pytest.raises(ValueError):
+        store.grant(approval)
+    assert not spy.calls
+
+
+def test_image_gate_keeps_unfixed_critical_findings_blocking(tmp_path):
+    clean = {"SchemaVersion": 2, "Results": []}
+    bad = {"SchemaVersion": 2, "Results": [{"Vulnerabilities": [{
+        "VulnerabilityID": "CVE-2099-0001", "PkgName": "fictional", "InstalledVersion": "1",
+        "Severity": "CRITICAL", "FixedVersion": None,
+    }]}]}
+    (tmp_path / "guardian.vulnerabilities.json").write_text(json.dumps(bad))
+    (tmp_path / "agent.vulnerabilities.json").write_text(json.dumps(clean))
+    assert image_gate(tmp_path) == 1
+    (tmp_path / "guardian.vulnerabilities.json").write_text("{}")
+    with pytest.raises(SystemExit, match="incomplete"):
+        image_gate(tmp_path)
+
+
+@pytest.mark.parametrize("response", [{"simulated": True, "content": "x" * 20000}, {"simulated": False, "approved": True}])
+def test_untrusted_backend_responses_are_bounded_and_not_authorization(setup, response):
+    store, spy, gateway = setup
+    def execute(action):
+        spy.calls.append(action)
+        return response
+    spy._execute = execute
+    reply = gateway.call(Principal("demo-agent"), read())
+    assert reply.status == 502 and len(spy.calls) == 1
+    assert "content" not in json.dumps(reply.body)
+    assert store.executions()[0]["status"] == "tool_failed"
+
+
+def test_real_worker_deadline_is_uncertain_and_never_retried(setup):
+    store, _, gateway = setup
+    gateway._tools = ProcessTools(store, timeout=0.001)
+    reply = gateway.call(Principal("demo-agent"), read())
+    assert reply.status == 504 and reply.body["execution_may_have_occurred"] is True
+    assert len(store.executions()) == 1 and store.executions()[0]["status"] == "uncertain"
+    assert len(store.backend_observations()) <= 1

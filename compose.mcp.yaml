@@ -1,4 +1,5 @@
 # Adds stdio MCP without altering the existing isolated HTTP demonstration.
+name: guardian-mcp-demo
 services:
   guardian-mcp:
     build:

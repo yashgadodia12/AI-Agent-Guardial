@@ -1,12 +1,13 @@
 """The single authorization-before-execution path."""
 
 import uuid
+import json
 from dataclasses import dataclass
 
 from pydantic import ValidationError
 
 from guardian.identity import Principal
-from guardian.executor import ExecutionUncertain, ProcessTools, execution_context
+from guardian.executor import ExecutionUncertain, ProcessTools, execution_context, MAX_TOOL_RESPONSE
 from guardian.models import ToolCall, UnknownTool, validate_action
 from guardian.policy import Decision, PolicyEngine
 from guardian.storage import Store
@@ -80,6 +81,10 @@ class Gateway:
         reset = execution_context.set(request_id)
         try:
             output = self._tools._execute(action)
+            if not isinstance(output, dict) or output.get("simulated") is not True:
+                raise ValueError("invalid tool response")
+            if len(json.dumps(output, allow_nan=False).encode("utf-8")) > MAX_TOOL_RESPONSE:
+                raise ValueError("tool response limit")
         except ExecutionUncertain:
             try:
                 self.store.record(request_id, principal.agent_id, action.tool, "uncertain", "worker_deadline")

@@ -104,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     revoke.add_argument("credential_id")
     verify = sub.add_parser("audit-verify", help="verify HMAC audit chain; optionally compare an external export checkpoint")
     verify.add_argument("--checkpoint", type=Path)
+    verify.add_argument("--archive", type=Path)
     export = sub.add_parser("audit-export", help="durably export audit; optionally retain only records after a sequence")
     export.add_argument("--output", type=Path, required=True)
     export.add_argument("--prune-through", type=int)
@@ -154,6 +155,9 @@ def main(argv: list[str] | None = None) -> int:
             Store(args.home / "guardian.sqlite3").revoke_credential(args.credential_id)
             print("Credential revoked for future authorizations.")
         elif args.command == "audit-verify":
+            if args.archive:
+                print(json.dumps(Store(args.home / "guardian.sqlite3").verify_archive(args.archive)))
+                return 0
             checkpoint = json.loads(args.checkpoint.read_text(encoding="utf-8"))["head"] if args.checkpoint else None
             print(json.dumps(Store(args.home / "guardian.sqlite3").verify_audit(checkpoint)))
         elif args.command == "audit-export":
@@ -167,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             print("Marked uncertain; no tool was executed or retried.")
         elif args.command == "simulate":
             return 0 if simulate(args.home, args.port) else 1
-    except (OSError, ValueError, RuntimeError, sqlite3.Error, ValidationError, urllib.error.URLError):
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.Error, ValidationError, urllib.error.URLError):
         # Intentionally omit exception text, which could contain sensitive input.
         print("Command failed. Check that state is initialized, the path is private and writable, "
               "the server is running for simulations, and approvals are unexpired. "

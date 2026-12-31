@@ -8,6 +8,7 @@ import json
 import shutil
 import sys
 import uuid
+import time
 from pathlib import Path
 
 from verify_isolation import ROOT, check_container, records, require, run
@@ -63,6 +64,25 @@ def main():
         operator("credential-revoke", cid)
         denied = client(check=False)
         require(denied.returncode == 2 and len(observations()) == before + 1, "revoked credential executed")
+        # Operator-only issuance and atomic distribution of a one-second synthetic
+        # credential. No token is printed, mounted from the host or forwarded.
+        setup_expiry = (
+            "from pathlib import Path; from guardian.storage import Store; "
+            "s=Store(Path('/state/runtime/guardian.sqlite3')); "
+            "cid,token=s.issue_credential('demo-agent','mcp-stdio',ttl=1); "
+            "p=Path('/run/guardian/token.next'); p.write_text(token+'\\n'); "
+            "p.chmod(0o444); p.replace('/run/guardian/agent-token.txt')"
+        )
+        run(compose + ["exec", "-T", "guardian-mcp", "python", "-B", "-c", setup_expiry])
+        time.sleep(1.2)
+        require(client(check=False).returncode == 2 and len(observations()) == before + 1, "expired credential executed")
+        # A different synthetic identity gets a fresh budget so the preceding
+        # revocation/expiry checks cannot be mistaken for rate-limit denials.
+        setup_quota = setup_expiry.replace("'demo-agent'", "'reader-agent'").replace("ttl=1", "ttl=3600")
+        run(compose + ["exec", "-T", "guardian-mcp", "python", "-B", "-c", setup_quota])
+        quota = run(compose + ["run", "--rm", "--no-deps", "--entrypoint", "/usr/bin/python3", "mcp-agent", "-B", "-m", "demo_agent.mcp_lab", "quota"])
+        require(any(event.get("event") == "quota_checks_passed" for event in records(quota.stdout)), "quota lab failed")
+        require(len(observations()) == before + 1, "quota/unknown tools entered backend")
         checkpoint = json.loads(operator("audit-verify").stdout)
         require(checkpoint["id"] > 0, "audit integrity was not verified")
         run(compose + ["stop", "guardian-mcp"])

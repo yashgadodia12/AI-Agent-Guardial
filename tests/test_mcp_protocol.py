@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 import time
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -71,13 +73,42 @@ def test_official_client_lifecycle_discovery_enforcement_approval_and_revocation
             assert (await client.call_tool("transfers_send", {**args, "approval_id": approval})).is_error
             assert len(observations(home)) == 2
             store.revoke_credential(cid)
-            assert (await client.call_tool("documents_read", {"document_id": "public-handbook"})).is_error
+            revoked = await client.call_tool("documents_read", {"document_id": "public-handbook"})
+            assert revoked.is_error and revoked.structured_content["http_status"] == 401
             assert len(observations(home)) == 2
     asyncio.run(exercise())
     events = store.events(limit=1000)
     assert any(event["protocol_id_hash"] for event in events)
     assert token not in json.dumps(events)
     store.verify_audit()
+
+
+def test_expiry_in_an_open_official_sdk_session_never_executes(runtime):
+    home, store, cid, token = runtime
+    async def exercise():
+        async with Client(parameters(home, token), mode="legacy", read_timeout_seconds=10) as client:
+            await client.list_tools()
+            with closing(sqlite3.connect(store.path)) as db, db:
+                db.execute("UPDATE credentials SET expires_at=0 WHERE id=?", (cid,))
+            result = await client.call_tool("documents_read", {"document_id": "public-handbook"})
+            assert result.is_error and result.structured_content["http_status"] == 401
+            assert not observations(home)
+    asyncio.run(exercise())
+
+
+def test_concurrent_mcp_approval_replay_enters_executor_once(runtime):
+    home, store, _, token = runtime
+    async def exercise():
+        async with Client(parameters(home, token), mode="legacy", read_timeout_seconds=10) as client:
+            await client.list_tools()
+            args = {"document_id": "public-handbook", "destination": "sandbox-archive"}
+            pending = await client.call_tool("transfers_send", args)
+            approval = pending.structured_content["guardian"]["approval_id"]
+            store.grant(approval)
+            results = await asyncio.gather(*(client.call_tool("transfers_send", {**args, "approval_id": approval}) for _ in range(3)))
+            assert sorted(result.structured_content["http_status"] for result in results) == [200, 403, 403]
+            assert len(observations(home)) == 1
+    asyncio.run(exercise())
 
 
 def test_real_stdio_client_cross_agent_permissions_and_injection(runtime):

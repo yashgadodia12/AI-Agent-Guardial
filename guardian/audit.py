@@ -80,6 +80,26 @@ class AuditOperations:
         with self._transaction() as db:
             return self._verify(db, expected_head)
 
+    def verify_archive(self, path):
+        with open(path, "rb") as stream:
+            raw = stream.read(64 * 1024 * 1024 + 1)
+        if len(raw) > 64 * 1024 * 1024:
+            raise ValueError("archive limit")
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or payload.get("format") != "guardian-audit-v1" or not isinstance(payload.get("events"), list):
+            raise ValueError("invalid archive")
+        sequence, previous = payload["anchor"]["anchor_id"], payload["anchor"]["anchor_hash"]
+        key = self._key()
+        for event in payload["events"]:
+            digest = hmac.new(key, event_bytes(event), hashlib.sha256).hexdigest()
+            if event["id"] != sequence + 1 or event["previous_hash"] != previous or not hmac.compare_digest(digest, event["event_hash"]):
+                raise ValueError("archive integrity failed")
+            sequence, previous = event["id"], digest
+        head = {"id": sequence, "hash": previous}
+        if head != payload["head"]:
+            raise ValueError("archive head mismatch")
+        return head
+
     def export_audit(self, output, prune_through: int | None = None):
         """Operator-only. A durable exclusive export must succeed before deletion."""
         with self._transaction() as db:

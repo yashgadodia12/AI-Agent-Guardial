@@ -1,5 +1,54 @@
 # AI Agent Guardian: architecture and implementation plan
 
+## Version 0.3: local MCP security gateway
+
+The original policy, models, Gateway, simulated tool catalog, HTTP API and Docker
+demo are retained. The new adapter uses official MCP SDK 2.4.1 and explicitly
+supports the 2025-11-25 initialization-based stdio profile. It does not silently
+enable the current SDK's modern stateless methods or dynamic capabilities.
+
+```text
+restricted client container                         trusted Guardian container
+official MCP Client -> fixed stdio relay -> Unix -> fixed carrier -> stdio Server
+                                                      |
+                  live credential / boundary check ---+
+                  strict tool/argument schema
+                  aggregate per-agent quota
+                  existing deterministic policy
+                  BEGIN IMMEDIATE: recheck credential + approval expiry
+                    reserve outcome capacity + exact-action execution ticket
+                    HMAC authorization audit; COMMIT
+                  fixed worker claims ticket once -> existing fictional tool
+                  bounded result + outcome audit
+```
+
+The Unix carrier's short authentication prefix is not an MCP message and is never
+forwarded to the protected worker. MCP stdin/stdout contains only bounded newline
+JSON-RPC; fixed operational logs use stderr. Tool mapping is static:
+`documents_read -> documents.read`, `transfers_send -> transfers.send`.
+
+`guardian/credentials.py` supplies digest-only live issuance/revocation/rotation;
+`availability.py` supplies fixed-minute quotas and an execution journal;
+`audit.py` supplies HMAC chaining, bounded audit capacity and explicit export/
+retention; `executor.py`/`worker.py` consume private one-use exact-action tickets.
+The existing Store coordinates them in SQLite transactions. These modules are
+all excluded from the client image, which contains only its SDK/relay/demo.
+
+Approval expiration is sampled after acquiring the database write lock. Credentials
+and grants also bind the HTTP or MCP boundary; neither metadata nor clientInfo
+creates an identity. Revocation affects future authorizations, not already
+committed executions. The policy version is bumped to invalidate old grants.
+
+`compose.mcp.yaml` uses a distinct `guardian-mcp-demo` project with private
+persistent state and a separate read-only client channel. No host path, Docker
+socket or IP route is provided. Operator launchers can manage Docker/state and
+are trusted; they are not given to the MCP client. The original HTTP demo remains
+available separately. See [the MCP guide](MCP-GATEWAY.md) for lifecycle, limits,
+approval/identity operations and recovery, and [validation](V0.3-VALIDATION.md)
+for actual CI results and unresolved image vulnerabilities.
+
+## Historical Version 0.2 architecture
+
 ## Version 0.2 extension
 
 The original modules below are preserved. `demo_agent/` is a separate stdlib-only

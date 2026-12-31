@@ -2,6 +2,7 @@
 
 import json
 import socket
+import sys
 from pathlib import Path
 
 from demo_agent.probe import check_sandbox, require
@@ -40,6 +41,19 @@ class Connection:
 
 def main():
     check_sandbox({"mcp.sock", "agent-token.txt"})
+    if sys.argv[1:] == ["quota"]:
+        connection = Connection()
+        try:
+            connection.initialize()
+            limited = 0
+            for _ in range(65):
+                result = connection.request("tools/call", {"name": "unknown_tool", "arguments": {}})
+                limited += result.get("result", {}).get("structuredContent", {}).get("http_status") == 429
+            require(limited > 0, "quota did not reject excessive requests")
+        finally:
+            connection.close()
+        print(json.dumps({"stream": "mcp-lab", "event": "quota_checks_passed"}), flush=True)
+        return
     connection = Connection()
     try:
         require("error" in connection.request("tools/call", {"name": "documents_read", "arguments": {"document_id": "public-handbook"}}), "pre-init execution")

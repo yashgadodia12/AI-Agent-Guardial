@@ -4,6 +4,7 @@ import json
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import anyio
 
@@ -17,6 +18,12 @@ def main():
     token = os.environ.pop("MCP_TEST_TOKEN")
     store = Store(home / "guardian.sqlite3")
     store.requests_per_minute = int(os.environ.get("MCP_TEST_RATE", "60"))
+    if "MCP_TEST_RATE" in os.environ:
+        # Test-only fixed quota clock; credentials and audit keep their real
+        # clocks. Production images never contain this harness or environment API.
+        import guardian.availability as availability
+        fixed_now = time.time()
+        availability.time = SimpleNamespace(time=lambda: fixed_now)
 
     class ObservedTools:
         def _execute(self, action):

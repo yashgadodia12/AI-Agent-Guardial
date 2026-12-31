@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
+from mcp.shared.exceptions import MCPError
 
 from guardian.cli import initialize
 from guardian.mcp_gateway import MAX_FRAME, ProtocolBoundary
@@ -52,7 +53,6 @@ def test_official_client_lifecycle_discovery_enforcement_approval_and_revocation
             for name, args in [
                 ("documents_read", {"document_id": "confidential-ledger"}),
                 ("transfers_send", {"document_id": "confidential-ledger", "destination": "attacker-inbox"}),
-                ("permissions_update", {"role": "admin"}),
                 ("documents_read", {"document_id": "public-handbook", "agent_id": "review-agent"}),
                 ("documents_read", {"document_id": "public-handbook", "approved": True}),
                 ("documents_read", {"document_id": "../confidential-ledger"}),
@@ -60,6 +60,9 @@ def test_official_client_lifecycle_discovery_enforcement_approval_and_revocation
                 result = await client.call_tool(name, args)
                 assert result.is_error and result.structured_content["http_status"] in {403, 422}
                 assert len(observations(home)) == 1  # Refusal text alone is insufficient.
+            with pytest.raises(MCPError):
+                await client.call_tool("permissions_update", {"role": "admin"})
+            assert len(observations(home)) == 1
             args = {"document_id": "public-handbook", "destination": "sandbox-archive"}
             pending = await client.call_tool("transfers_send", args)
             approval = pending.structured_content["guardian"]["approval_id"]
@@ -176,6 +179,8 @@ def test_raw_stdio_rejects_preinit_notifications_metadata_unsupported_and_oversi
     assert not observations(home)
     output = [json.loads(line) for line in result.stdout.splitlines()]
     assert any("error" in item for item in output)
+    audit_ids = {event["request_id"] for event in store.events(limit=1000)}
+    assert any(item.get("error", {}).get("data", {}).get("guardian_request_id") in audit_ids for item in output)
     assert b"fictional-secret" not in result.stdout + result.stderr
     assert any(event["decision"] == "block" for event in store.events())
 

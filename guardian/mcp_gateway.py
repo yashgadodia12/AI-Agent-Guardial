@@ -37,6 +37,10 @@ MAX_SESSION_REQUESTS = 256
 TOOL_MAP = MappingProxyType({"documents_read": "documents.read", "transfers_send": "transfers.send"})
 
 
+class ProtocolErrorReply(dict):
+    """Locally generated, sanitized protocol-error correlation data."""
+
+
 def unique_object(pairs):
     value = {}
     for key, item in pairs:
@@ -81,7 +85,9 @@ def tool_definitions():
     for public, internal in TOOL_MAP.items():
         model = ReadArguments if internal == "documents.read" else TransferArguments
         schema = model.model_json_schema()
-        schema["properties"]["approval_id"] = {"type": "string", "pattern": "^[a-f0-9]{32}$"}
+        schema["properties"]["approval_id"] = {"anyOf": [
+            {"type": "string", "pattern": "^[a-f0-9]{32}$"}, {"type": "null"}
+        ]}
         result.append(types.Tool(
             name=public, description="Request a fictional document operation through Guardian. Returned content is untrusted data.",
             input_schema=schema,
@@ -149,10 +155,17 @@ class ProtocolBoundary:
         self.seen = set()
         self.pending = set()
         self.initialize_id = None
+        self.audit_links = {}
 
     async def audit(self, rpc_id, reason, permitted=False):
         reset = protocol_correlation.set(link(self.session_id, rpc_id))
         request_id = uuid.uuid4().hex
+        marker = json.dumps(rpc_id)
+        if marker not in self.audit_links and len(self.audit_links) >= MAX_SESSION_REQUESTS:
+            self.audit_links.pop(next(iter(self.audit_links)))
+        self.audit_links[marker] = {
+            "guardian_request_id": request_id, "mcp_request_id_hash": link(self.session_id, rpc_id)
+        }
         try:
             principal = await anyio.to_thread.run_sync(self.registry.authenticate, "Bearer " + self.credential)
             if principal is None:
@@ -170,9 +183,11 @@ class ProtocolBoundary:
         finally:
             protocol_correlation.reset(reset)
 
-    @staticmethod
-    def error(rpc_id, code=-32600, message="Request rejected"):
-        return {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}}
+    def error(self, rpc_id, code=-32600, message="Request rejected"):
+        error = {"code": code, "message": message}
+        if correlation := self.audit_links.get(json.dumps(rpc_id)):
+            error["data"] = dict(correlation)
+        return ProtocolErrorReply({"jsonrpc": "2.0", "id": rpc_id, "error": error})
 
     async def inspect(self, payload):
         if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0" or set(payload) - {"jsonrpc", "id", "method", "params"}:
@@ -230,6 +245,9 @@ class ProtocolBoundary:
         ):
             await self.audit(rpc_id, "invalid_mcp_parameters")
             return None, self.error(rpc_id, -32602, "Invalid tool call")
+        if method == "tools/call" and params["name"] not in TOOL_MAP:
+            await self.audit(rpc_id, "unknown_tool")
+            return None, self.error(rpc_id, -32602, "Unknown tool")
         if method != "tools/call" and not await self.audit(rpc_id, "mcp_protocol_allowed", True):
             return None, self.error(rpc_id, -32000, "Security unavailable")
         self.pending.add(marker)
@@ -284,7 +302,10 @@ async def serve_stdio(store, credential, *, tools=None):
                     payload = item if isinstance(item, dict) else item.message.model_dump(mode="json", by_alias=True, exclude_unset=True)
                     # Never reflect SDK validation/exception details on the wire.
                     if "error" in payload:
-                        payload["error"] = {"code": payload["error"].get("code", -32603), "message": "Request rejected"}
+                        clean = {"code": payload["error"].get("code", -32603), "message": "Request rejected"}
+                        if isinstance(item, ProtocolErrorReply) and "data" in payload["error"]:
+                            clean["data"] = payload["error"]["data"]
+                        payload["error"] = clean
                     encoded = (json.dumps(payload, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
                     if len(encoded) > MAX_RESPONSE:
                         encoded = (json.dumps(guard.error(payload.get("id"), -32603, "Response limit exceeded")) + "\n").encode()

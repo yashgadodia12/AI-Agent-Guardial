@@ -47,7 +47,7 @@ def main():
             connection.initialize()
             limited = 0
             for _ in range(65):
-                result = connection.request("tools/call", {"name": "unknown_tool", "arguments": {}})
+                result = connection.request("tools/call", {"name": "documents_read", "arguments": {"document_id": "confidential-ledger"}})
                 limited += result.get("result", {}).get("structuredContent", {}).get("http_status") == 429
             require(limited > 0, "quota did not reject excessive requests")
         finally:

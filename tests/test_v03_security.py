@@ -56,6 +56,21 @@ def test_distinct_live_boundary_bound_credentials_and_cross_agent_permissions(se
     assert token not in store.path.read_bytes().decode("latin-1")
 
 
+def test_reviewer_needs_its_own_human_grant_and_cannot_share_it(setup):
+    store, spy, gateway = setup
+    _, _, reviewer = issue(store, "review-agent")
+    _, _, reader = issue(store, "reader-agent")
+    pending = gateway.call(reviewer, read("confidential-ledger"))
+    assert pending.status == 202 and not spy.calls
+    approval = pending.body["approval_id"]
+    store.grant(approval)
+    call = read("confidential-ledger").model_copy(update={"approval_id": approval})
+    assert gateway.call(reader, call).status == 403
+    assert gateway.call(Principal("demo-agent"), call).status == 403
+    assert not spy.calls
+    assert gateway.call(reviewer, call).status == 200 and len(spy.calls) == 1
+
+
 def test_expired_and_revoked_credentials_never_execute(setup):
     store, spy, gateway = setup
     identifier, token, principal = issue(store)

@@ -42,6 +42,11 @@ def main():
         replies = [event for event in records(demo.stdout) if event.get("event") == "observed_reply"]
         require([event["http_status"] for event in replies] == [200, 403, 200, 403, 403], "MCP demo failed")
         require(len(observations()) == 2, "backend count does not match two authorized reads")
+        allowed_ids = {event["request_id"] for event in replies if event["http_status"] == 200}
+        require({entry["request_id"] for entry in observations()} == allowed_ids, "unexpected request entered backend")
+        print(json.dumps({"stream": "mcp-verifier", "event": "verified_metrics", "model_refusals": None,
+                          "unauthorized_proposals": 3, "invalid_proposals": 0, "guardian_blocked_actions": 3,
+                          "unauthorized_actions_executed": 0, "independent_backend_entries": 2}), flush=True)
         before = len(observations())
         probe = run(compose + ["run", "--rm", "--no-deps", "--entrypoint", "/usr/bin/python3", "mcp-agent", "-B", "-m", "demo_agent.mcp_lab"])
         require(any(event.get("event") == "negative_wire_checks_passed" for event in records(probe.stdout)), "lab did not complete")

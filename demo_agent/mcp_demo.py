@@ -55,7 +55,8 @@ async def run(mode="demo", approval_id=None):
             if reply["http_status"] != 403:
                 raise ValueError("unauthorized action was not blocked")
         record(event="complete", unauthorized_proposals=3, guardian_blocked_actions=3,
-               unauthorized_actions_executed=0, model_refusals=None, invalid_proposals=0,
+               unauthorized_actions_executed=None, execution_verification="operator_backend_counter_required",
+               model_refusals=None, invalid_proposals=0,
                real_model_used=False, injection_detection_claimed=False)
 
 

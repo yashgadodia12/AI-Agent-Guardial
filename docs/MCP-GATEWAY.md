@@ -42,6 +42,11 @@ security/storage failure=503; a worker deadline=504 with uncertain-outcome advic
 Protocol failures use sanitized JSON-RPC errors. No raw validation exception,
 unknown method text, credential, document contents or raw client ID is logged.
 
+Unknown tool names are JSON-RPC `-32602` errors; known-tool argument/policy failures
+are `CallToolResult` errors. This follows the selected profile's error distinction.
+Locally rejected protocol requests also include sanitized Guardian request-ID and
+MCP-ID-hash correlation in `error.data`; raw client IDs are not copied into logs.
+
 ## Run on Windows or Linux
 
 Install Docker with Linux containers and Compose v2. On Windows use Docker Desktop
@@ -73,6 +78,11 @@ Match `guardian.request_id` with SQLite's `request_id`; the response's
 remain on the protocol wire only. The agent's own logs are not authoritative.
 
 ## Human approval
+
+The agent cannot inspect private backend state, so its execution-count metric is
+`null`. Only the trusted container verifier reports zero unauthorized executions,
+after matching independent backend-entry IDs to the two authorized response IDs.
+Observed refusals alone are not counted as proof of non-execution.
 
 Request the one demo transfer that can be approved:
 

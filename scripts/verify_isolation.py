@@ -40,7 +40,7 @@ def records(output):
     return result
 
 
-def check_container(container):
+def check_container(container, max_memory=268435456):
     host, config = container["HostConfig"], container["Config"]
     require(host["NetworkMode"] == "none", "IP networking must be disabled")
     require(host["ReadonlyRootfs"] is True, "root filesystem must be read-only")
@@ -51,7 +51,7 @@ def check_container(container):
     require(not host.get("PortBindings") and not config.get("ExposedPorts"), "published port")
     require(host.get("PidMode", "") != "host" and host.get("IpcMode") != "host", "host namespaces shared")
     require(config["User"] in {"10001:10001", "10002:10002"}, "unexpected process identity")
-    require(0 < host["Memory"] <= 268435456 and 0 < host["PidsLimit"] <= 64, "resource limits missing")
+    require(0 < host["Memory"] <= max_memory and 0 < host["PidsLimit"] <= 64, "resource limits missing")
     require(host["NanoCpus"] > 0, "CPU limit missing")
     require(all(mount["Type"] in {"volume", "tmpfs"} for mount in container["Mounts"]), "host bind mount present")
     if config["User"] == "10002:10002":

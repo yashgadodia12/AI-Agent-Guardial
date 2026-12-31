@@ -8,3 +8,4 @@
 !demo/Dockerfile.*
 !demo/requirements-model.txt
 !requirements-runtime-lock.txt
+!requirements-agent-lock.txt

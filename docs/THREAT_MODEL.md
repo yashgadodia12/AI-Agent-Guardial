@@ -1,5 +1,60 @@
 # Threat model
 
+## Version 0.3 additions and limits
+
+The MCP boundary is a bounded stdio adapter in front of the existing Guardian
+policy path, not a generic proxy to arbitrary MCP servers. Only two statically
+registered fictional tools are exposed. Unsupported methods, notification-shaped
+tool calls, duplicate IDs, extra metadata/arguments, malformed JSON and oversized
+frames cannot enter the backend. The official SDK handles the supported legacy
+lifecycle; modern stateless operations are deliberately outside the declared scope.
+
+Identity is derived from a high-entropy, boundary-bound credential in a live
+digest registry. Expiry/revocation are rechecked inside authorization transactions.
+Distinct static agent policies remain independent of the model and tool metadata.
+Approval binds the credential as well as agent/tool/arguments/policy/boundary,
+and expiry is evaluated after lock acquisition. Rotating a token invalidates old
+grants. An already-committed action cannot be undone by later revocation.
+
+The client launches only a fixed local stdio relay; a trusted Guardian carrier
+launches only its fixed stdio server. Neither accepts executable names or Docker
+instructions from messages. The client has no Guardian implementation, private
+state, host bind mount, Docker socket, shell or external IP route. Containers use
+nonroot identities, dropped capabilities, read-only roots, active seccomp and
+resource limits. Host-side operator launchers have Docker authority and remain
+trusted; a host process without these container controls is not a sandbox.
+
+Before execution a private worker must consume a durable one-use exact-action
+ticket. Independent backend-entry counts complement refusal-message tests. A
+hard worker deadline and bounded sessions/quotas constrain availability abuse;
+they do not prove complete DoS resistance. One hostile client can still consume
+its identity budget or occupy the carrier's limited session slots until timeout.
+
+Audit records have an HMAC chain, a key outside SQLite and explicit export-before-
+prune retention. Content edits/reordering are verifiable; prefix/tail removal
+needs a previously trusted external checkpoint. Host/key compromise can forge
+history. Credential/approval tables remain trusted state protected by OS/container
+access control; the audit chain is not a MAC over the whole database. Export and
+backup/key protection are operator responsibilities, not an external trust anchor.
+
+Audit/outcome slots and database size are bounded. A crash can leave an authorized
+but unfinished journal entry; it is never automatically resumed. Operator
+reconciliation marks uncertainty and must not be mistaken for undo/idempotency.
+No real side-effect tools are added. Future integrations need stable operation
+keys, downstream idempotency and separately validated recovery semantics.
+
+Hash-verified dependency downloads, vulnerability checks, SBOMs and secret scans
+are now in CI. The image gate currently reports upstream HIGH/CRITICAL package
+findings and remains blocking; package/advisory metadata is evidence to triage,
+not proof of exploitability or safety. No scanner finding is suppressed merely
+to obtain a green build. See [current validation](V0.3-VALIDATION.md).
+
+No suitable real-model weights were supplied. No weights or paid services are
+used. Scripted proposals and policy blocks are not measurements of model refusal
+or prompt-injection resistance. Real-model and independent validation remain open.
+
+## Historical Version 0.2 threat model
+
 ## Version 0.2 isolation boundary
 
 The new Docker demonstration supplies an isolation boundary that the original

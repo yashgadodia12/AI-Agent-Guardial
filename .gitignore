@@ -15,3 +15,6 @@ agent-token.txt
 test-results.xml
 agent-attempts.jsonl
 guardian-decisions.jsonl
+*.audit-key
+*.credential
+*.audit-export.json

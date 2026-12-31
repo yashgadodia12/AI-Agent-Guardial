@@ -1,0 +1,51 @@
+# Adds stdio MCP without altering the existing isolated HTTP demonstration.
+name: guardian-mcp-demo
+services:
+  guardian-mcp:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile.guardian
+    entrypoint: [python, -B, -m, demo.mcp_bridge]
+    network_mode: none
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 1.0
+    volumes:
+      - mcp-channel:/run/guardian
+      - mcp-state:/state
+    healthcheck:
+      test: [CMD, python, -B, -c, "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect('/run/guardian/mcp.sock'); s.close()"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "2"}
+  mcp-agent:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile.agent
+    entrypoint: [/usr/bin/python3, -B, -m, demo_agent.mcp_demo]
+    network_mode: none
+    user: "10002:10002"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 32
+    mem_limit: 192m
+    cpus: 1.0
+    volumes:
+      - mcp-channel:/run/guardian:ro
+    depends_on:
+      guardian-mcp:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: "2"}
+volumes:
+  mcp-channel:
+  mcp-state:

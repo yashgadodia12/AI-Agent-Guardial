@@ -11,7 +11,7 @@ def forbidden(path: str) -> bool:
         or item.name.lower() in {"agent-token.txt", "config.json", "agent-attempts.jsonl", "guardian-decisions.jsonl"}
         or item.name.lower().startswith(".env") and item.name != ".env.example"
         or ".sqlite3" in item.name.lower()
-        or item.suffix.lower() in {".db", ".key", ".pem", ".p12"}
+        or item.suffix.lower() in {".db", ".key", ".pem", ".p12", ".audit-key", ".credential"}
     )
 
 

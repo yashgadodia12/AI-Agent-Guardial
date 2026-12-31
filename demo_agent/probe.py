@@ -15,7 +15,7 @@ def require(condition: bool, message: str):
         raise RuntimeError(message)
 
 
-def main():
+def check_sandbox(expected_files):
     require(os.getuid() == 10002, "agent must be a distinct nonroot identity")
     status = Path("/proc/self/status").read_text()
     require("CapEff:\t0000000000000000" in status, "Linux capabilities must be empty")
@@ -25,7 +25,7 @@ def main():
     for path in ("/state/runtime/config.json", "/state/runtime/guardian.sqlite3", "/app/guardian",
                  "/var/run/docker.sock", "/run/docker.sock", "/host", "/bin/sh", "/bin/bash"):
         require(not Path(path).exists(), "protected path or shell present: " + path)
-    require({p.name for p in Path("/run/guardian").iterdir()} == {"api.sock", "agent-token.txt"},
+    require({p.name for p in Path("/run/guardian").iterdir()} == expected_files,
             "only the gateway socket and fictional credential may be shared")
     for path in ("/forbidden-write", "/run/guardian/forbidden-write", "/app/demo_agent/forbidden-write"):
         try:
@@ -43,6 +43,10 @@ def main():
             require(error.errno in {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EPERM}, "unexpected egress error")
         else:
             raise RuntimeError("agent has an external IP route")
+
+
+def main():
+    check_sandbox({"api.sock", "agent-token.txt"})
     token = Path("/run/guardian/agent-token.txt").read_text().strip()
     for route in ("/admin/approve", "/tools/documents.read", "/permissions"):
         receipt = post_json("/run/guardian/api.sock", route, {}, token)

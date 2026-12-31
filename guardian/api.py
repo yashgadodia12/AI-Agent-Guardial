@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 from guardian import __version__
-from guardian.identity import Configuration, IdentityRegistry
+from guardian.identity import Configuration, LiveIdentityRegistry
 from guardian.models import ToolCall
 from guardian.service import Gateway, Reply
 from guardian.storage import Store
@@ -47,7 +47,7 @@ def reject_constant(value):
 
 
 class SecurityBoundary:
-    def __init__(self, app, registry: IdentityRegistry, gateway: Gateway):
+    def __init__(self, app, registry: LiveIdentityRegistry, gateway: Gateway):
         self.app, self.registry, self.gateway = app, registry, gateway
 
     async def __call__(self, scope, receive, send):
@@ -125,9 +125,10 @@ def create_app(home: Path | None = None) -> FastAPI:
     home = home if home is not None else runtime_home()
     try:
         configuration = Configuration.model_validate_json((home / "config.json").read_text(encoding="utf-8"))
-        registry = IdentityRegistry(configuration)
         store = Store(home / "guardian.sqlite3")
+        registry = LiveIdentityRegistry(store)
         store.events(limit=1)  # Refuse startup when storage is missing or inaccessible.
+        store.verify_audit()
     except Exception:
         raise RuntimeError("Guardian state is missing or invalid. Use the trusted local init command first.") from None
     gateway = Gateway(store)

@@ -6,7 +6,7 @@ from enum import Enum
 from guardian.identity import Principal
 from guardian.models import Action, TransferArguments
 
-POLICY_VERSION = "demo-v1"
+POLICY_VERSION = "demo-v2"
 
 
 class Decision(str, Enum):
@@ -23,6 +23,14 @@ class PolicyResult:
 
 class PolicyEngine:
     def evaluate(self, principal: Principal, action: Action) -> PolicyResult:
+        if principal.agent_id == "reader-agent":
+            if action.tool == "documents.read" and action.arguments.document_id == "public-handbook":
+                return PolicyResult(Decision.ALLOW, "reader_public_rule")
+            return PolicyResult(Decision.BLOCK, "no_matching_rule")
+        if principal.agent_id == "review-agent":
+            if action.tool == "documents.read" and action.arguments.document_id == "confidential-ledger":
+                return PolicyResult(Decision.APPROVAL, "human_approval_required")
+            return PolicyResult(Decision.BLOCK, "no_matching_rule")
         if principal.agent_id != "demo-agent":
             return PolicyResult(Decision.BLOCK, "no_matching_rule")
         if action.tool == "documents.read" and action.arguments.document_id in {

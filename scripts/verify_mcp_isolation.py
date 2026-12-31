@@ -69,6 +69,9 @@ def main():
         operator("credential-revoke", cid)
         denied = client(check=False)
         require(denied.returncode == 2 and len(observations()) == before + 1, "revoked credential executed")
+        run(compose + ["stop", "guardian-mcp"])
+        run(compose + ["up", "-d", "--wait", "guardian-mcp"], timeout=120)
+        require(client(check=False).returncode == 2 and len(observations()) == before + 1, "restart undid revocation")
         # Operator-only issuance and atomic distribution of a one-second synthetic
         # credential. No token is printed, mounted from the host or forwarded.
         setup_expiry = (

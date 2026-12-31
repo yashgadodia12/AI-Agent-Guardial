@@ -13,6 +13,7 @@ from guardian.service import Gateway
 from guardian.storage import Store
 from guardian.executor import ProcessTools
 from scripts.check_image_findings import main as image_gate
+from demo.mcp_bridge import setup_runtime, provision_demo
 
 
 class Spy:
@@ -268,3 +269,25 @@ def test_real_worker_deadline_is_uncertain_and_never_retried(setup):
     assert reply.status == 504 and reply.body["execution_may_have_occurred"] is True
     assert len(store.executions()) == 1 and store.executions()[0]["status"] == "uncertain"
     assert len(store.backend_observations()) <= 1
+
+
+@pytest.mark.parametrize("invalidate", ["revoked", "expired"])
+def test_mcp_bootstrap_does_not_undo_revocation_or_expiry_on_restart(tmp_path, invalidate):
+    home, channel = tmp_path / "state", tmp_path / "channel"
+    store = setup_runtime(home, channel)
+    original = (channel / "agent-token.txt").read_text().strip()
+    registry = LiveIdentityRegistry(store, "mcp-stdio")
+    principal = registry.authenticate("Bearer " + original)
+    if invalidate == "revoked":
+        store.revoke_credential(principal.credential_id)
+    else:
+        with closing(sqlite3.connect(store.path)) as db, db:
+            db.execute("UPDATE credentials SET expires_at=0 WHERE id=?", (principal.credential_id,))
+    count = len(store.credentials())
+    setup_runtime(home, channel)
+    assert len(store.credentials()) == count
+    assert (channel / "agent-token.txt").read_text().strip() == original
+    assert registry.authenticate("Bearer " + original) is None
+    provision_demo(home, channel)  # Only an explicit trusted operator action renews it.
+    replacement = (channel / "agent-token.txt").read_text().strip()
+    assert replacement != original and registry.authenticate("Bearer " + replacement) is not None

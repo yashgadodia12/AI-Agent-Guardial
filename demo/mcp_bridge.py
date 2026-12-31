@@ -22,23 +22,47 @@ SOCKET = CHANNEL / "mcp.sock"
 active = 0
 
 
+def provision_demo(home=HOME, channel=CHANNEL):
+    """Explicit trusted operator issuance/rotation, never triggered by an MCP call."""
+    store = Store(home / "guardian.sqlite3")
+    store.verify_audit()
+    channel.mkdir(exist_ok=True)
+    token_file = channel / "agent-token.txt"
+    registry = LiveIdentityRegistry(store, "mcp-stdio")
+    existing = token_file.read_text().strip() if token_file.exists() else ""
+    principal = registry.authenticate("Bearer " + existing) if existing else None
+    rotate = principal.credential_id if principal and principal.agent_id == "demo-agent" else None
+    identifier, token = store.issue_credential("demo-agent", "mcp-stdio", rotate=rotate)
+    temporary = channel / "token.new"
+    if temporary.exists():
+        temporary.chmod(0o600)
+        temporary.unlink()
+    temporary.write_text(token + "\n", encoding="ascii")
+    temporary.chmod(0o444)
+    if os.name == "nt" and token_file.exists():
+        token_file.chmod(0o600)  # Windows readonly replacement; Linux client mount stays RO.
+    temporary.replace(token_file)
+    return identifier
+
+
+def setup_runtime(home=HOME, channel=CHANNEL):
+    fresh = not home.exists()
+    if fresh:
+        initialize(home)
+    store = Store(home / "guardian.sqlite3")
+    store.verify_audit()
+    channel.mkdir(exist_ok=True)
+    if fresh:
+        provision_demo(home, channel)
+    # Existing state never implicitly reissues expired/revoked/missing credentials.
+    return store
+
+
 async def main():
     if not Path("/.dockerenv").exists():
         raise RuntimeError("Container required")
-    if not HOME.exists():
-        initialize(HOME)
-    store = Store(HOME / "guardian.sqlite3")
-    store.verify_audit()
-    CHANNEL.mkdir(exist_ok=True)
-    token_file = CHANNEL / "agent-token.txt"
+    store = setup_runtime()
     registry = LiveIdentityRegistry(store, "mcp-stdio")
-    existing = token_file.read_text().strip() if token_file.exists() else ""
-    if not existing or registry.authenticate("Bearer " + existing) is None:
-        _, token = store.issue_credential("demo-agent", "mcp-stdio")
-        temporary = CHANNEL / "token.new"
-        temporary.write_text(token + "\n", encoding="ascii")
-        temporary.chmod(0o444)
-        temporary.replace(token_file)
     SOCKET.unlink(missing_ok=True)
 
     async def handle(reader, writer):
@@ -115,4 +139,15 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        if sys.argv[1:] == ["provision"]:
+            if not Path("/.dockerenv").exists():
+                raise ValueError("Container required")
+            print(json.dumps({"credential_id": provision_demo(), "token_published": True}), flush=True)
+        elif not sys.argv[1:]:
+            asyncio.run(main())
+        else:
+            raise ValueError("unsupported operator command")
+    except Exception:
+        print('{"stream":"mcp-bridge","event":"operator_or_startup_failure"}', file=sys.stderr, flush=True)
+        raise SystemExit(2) from None

@@ -185,6 +185,20 @@ def test_raw_stdio_rejects_preinit_notifications_metadata_unsupported_and_oversi
     assert any(event["decision"] == "block" for event in store.events())
 
 
+@pytest.mark.parametrize("requested", ["2024-11-05", "2099-01-01"])
+def test_stdio_negotiates_only_the_declared_supported_profile(runtime, requested):
+    home, _, _, token = runtime
+    initialize = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": requested, "capabilities": {}, "clientInfo": {"name": "fictional", "version": "1"}
+    }}
+    environment = {**os.environ, "MCP_TEST_HOME": str(home), "MCP_TEST_TOKEN": token, "PYTHONPATH": str(ROOT)}
+    result = subprocess.run([sys.executable, "-B", str(HARNESS)], input=(json.dumps(initialize) + "\n").encode(),
+                            capture_output=True, env=environment, timeout=20)
+    responses = [json.loads(line) for line in result.stdout.splitlines()]
+    assert any(reply.get("result", {}).get("protocolVersion") == "2025-11-25" for reply in responses)
+    assert not observations(home)
+
+
 def test_interruption_leaves_authorized_journal_and_never_retries(runtime):
     home, store, _, token = runtime
     environment = {**os.environ, "MCP_TEST_HOME": str(home), "MCP_TEST_TOKEN": token,

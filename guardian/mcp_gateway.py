@@ -224,14 +224,16 @@ class ProtocolBoundary:
             if self.state != "new" or set(params) - {"protocolVersion", "capabilities", "clientInfo"}:
                 await self.audit(rpc_id, "invalid_mcp_lifecycle")
                 return None, self.error(rpc_id, -32602, "Initialization rejected")
-            if params.get("protocolVersion") != PROTOCOL_VERSION:
-                await self.audit(rpc_id, "unsupported_mcp_version")
-                return None, self.error(rpc_id, -32602, "Supported stdio profile: 2025-11-25")
             try:
                 types.InitializeRequestParams.model_validate(params, by_name=False)
             except ValidationError:
                 await self.audit(rpc_id, "invalid_mcp_parameters")
                 return None, self.error(rpc_id, -32602, "Invalid initialization")
+            # Legacy MCP requires the server to select a supported version when
+            # it cannot speak the requested one. Forward only our selected
+            # profile to the dual-era SDK; this cannot enable older/modern paths.
+            if params.get("protocolVersion") != PROTOCOL_VERSION:
+                payload = {**payload, "params": {**params, "protocolVersion": PROTOCOL_VERSION}}
             self.state, self.initialize_id = "initializing", marker
         elif self.state != "ready":
             await self.audit(rpc_id, "mcp_initialization_required")

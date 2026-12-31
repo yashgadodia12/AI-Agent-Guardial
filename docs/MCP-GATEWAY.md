@@ -19,7 +19,7 @@ profile. Sources checked before coding:
 
 | Operation | Support |
 | --- | --- |
-| `initialize` | Version 2025-11-25 only; fixed tools capability |
+| `initialize` | Selects supported version 2025-11-25; fixed tools capability |
 | `notifications/initialized` | Required after the initialization reply |
 | `ping` | After initialization |
 | `tools/list` | Two static tools; no pagination or dynamic registration |
@@ -46,6 +46,9 @@ Unknown tool names are JSON-RPC `-32602` errors; known-tool argument/policy fail
 are `CallToolResult` errors. This follows the selected profile's error distinction.
 Locally rejected protocol requests also include sanitized Guardian request-ID and
 MCP-ID-hash correlation in `error.data`; raw client IDs are not copied into logs.
+When a client requests another version during legacy initialization, the reply
+selects 2025-11-25 as required by that lifecycle. A client that cannot speak the
+selected version must disconnect; older/modern operation sets are not enabled.
 
 ## Run on Windows or Linux
 
@@ -113,6 +116,19 @@ to `mcp-stdio`. HTTP credentials cannot be used for MCP or vice versa. All publi
 adapters check a live digest-only SQLite registry; expiry and revocation are
 checked again at authorization. Startup JSON is a bootstrap snapshot, not the
 live revocation authority. No plaintext token is stored in the trusted registry.
+
+First bootstrap provisions the synthetic token. **Restarting does not renew an
+expired/revoked/missing token.** To explicitly renew the demo credential and update
+its restricted handoff, the trusted operator runs:
+
+```text
+docker compose -f compose.yaml -f compose.mcp.yaml exec -T guardian-mcp python -m demo.mcp_bridge provision
+```
+
+This is an administrator command, not an MCP tool. If the old handoff is still
+valid for the demo identity, it is atomically revoked/rotated in the registry.
+Expired/revoked credentials stay unusable. The new plaintext token is saved only
+to its read-only client handoff, never printed or added to the registry.
 
 Operator-only metadata (never token values):
 
